@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 import { useCategories } from '@/hooks/useCategories';
 import {
   useCreateProduct,
@@ -17,6 +18,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { FormError } from '@/components/ui/form-error';
 import { Spinner } from '@/components/ui/spinner';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { getApiErrorMessage } from '@/lib/errors';
 import type { Category, Product } from '@/types/api';
 
@@ -62,6 +64,7 @@ export function VendorProductsPage(): JSX.Element {
   const removeMutation = useRemoveProduct();
 
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null);
 
   const {
     register,
@@ -108,9 +111,22 @@ export function VendorProductsPage(): JSX.Element {
     };
 
     if (editingProduct) {
-      updateMutation.mutate({ productId: editingProduct.id, payload }, { onSuccess: onDone });
+      updateMutation.mutate(
+        { productId: editingProduct.id, payload },
+        {
+          onSuccess: () => {
+            onDone();
+            toast.success('Produit mis à jour');
+          },
+        },
+      );
     } else {
-      createMutation.mutate(payload, { onSuccess: onDone });
+      createMutation.mutate(payload, {
+        onSuccess: () => {
+          onDone();
+          toast.success('Produit ajouté au catalogue');
+        },
+      });
     }
   };
 
@@ -250,7 +266,13 @@ export function VendorProductsPage(): JSX.Element {
                     variant="outline"
                     disabled={toggleMutation.isPending}
                     onClick={() =>
-                      toggleMutation.mutate({ productId: product.id, isActive: !product.isActive })
+                      toggleMutation.mutate(
+                        { productId: product.id, isActive: !product.isActive },
+                        {
+                          onError: (error) =>
+                            toast.error(getApiErrorMessage(error, 'Action impossible')),
+                        },
+                      )
                     }
                   >
                     {product.isActive ? 'Désactiver' : 'Activer'}
@@ -259,7 +281,7 @@ export function VendorProductsPage(): JSX.Element {
                     size="sm"
                     variant="danger"
                     disabled={removeMutation.isPending}
-                    onClick={() => removeMutation.mutate(product.id)}
+                    onClick={() => setProductToDelete(product)}
                   >
                     Supprimer
                   </Button>
@@ -269,6 +291,26 @@ export function VendorProductsPage(): JSX.Element {
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={productToDelete !== null}
+        onOpenChange={(open) => !open && setProductToDelete(null)}
+        variant="danger"
+        title="Supprimer ce produit ?"
+        description={`« ${productToDelete?.name ?? ''} » sera définitivement retiré de votre catalogue. Cette action est irréversible.`}
+        confirmLabel="Supprimer"
+        isConfirming={removeMutation.isPending}
+        onConfirm={() => {
+          if (!productToDelete) return;
+          removeMutation.mutate(productToDelete.id, {
+            onSuccess: () => {
+              setProductToDelete(null);
+              toast.success('Produit supprimé');
+            },
+            onError: (error) => toast.error(getApiErrorMessage(error, 'Suppression impossible')),
+          });
+        }}
+      />
     </div>
   );
 }

@@ -6,6 +6,7 @@ export interface CreateOrderPayload {
   deliveryAddress?: DeliveryAddress;
   paymentMethod: OrderPaymentMethod;
   notes?: string;
+  promoCode?: string;
 }
 
 export async function createOrder(payload: CreateOrderPayload): Promise<Order> {

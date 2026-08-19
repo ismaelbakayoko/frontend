@@ -4,6 +4,7 @@ import {
   createSale,
   fetchCustomers,
   fetchSales,
+  fetchSalesReport,
   type CreateSalePayload,
 } from '@/services/pos.service';
 
@@ -28,6 +29,13 @@ export function useCreateSale() {
 
 export function useCustomers() {
   return useQuery({ queryKey: CUSTOMERS_KEY, queryFn: fetchCustomers });
+}
+
+export function useSalesReport(periodStart: string, periodEnd: string) {
+  return useQuery({
+    queryKey: ['pos', 'sales', 'report', periodStart, periodEnd],
+    queryFn: () => fetchSalesReport(periodStart, periodEnd),
+  });
 }
 
 export function useCreateCustomer() {

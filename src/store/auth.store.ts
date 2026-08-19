@@ -25,6 +25,20 @@ export const useAuthStore = create<AuthState>()(
       updateUser: (patch) => set((state) => (state.user ? { user: { ...state.user, ...patch } } : state)),
       clearSession: () => set({ user: null, accessToken: null, refreshToken: null }),
     }),
-    { name: 'marketplace-auth' },
+    {
+      name: 'marketplace-auth',
+      version: 1,
+      // v0 persistait `user.role` (valeur unique) ; v1 le remplace par `user.roles` (tableau,
+      // voir Phase A de la migration multi-rôles). Sans cette migration, une session déjà stockée
+      // dans le navigateur d'un utilisateur casserait (roles undefined) avant sa prochaine connexion.
+      migrate: (persistedState) => {
+        const state = persistedState as { user?: { role?: string } & Record<string, unknown> } | null;
+        if (state?.user && 'role' in state.user) {
+          const { role, ...rest } = state.user;
+          return { ...state, user: { ...rest, roles: role ? [role] : ['buyer'] } };
+        }
+        return state;
+      },
+    },
   ),
 );

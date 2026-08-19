@@ -1,5 +1,5 @@
 import { apiClient } from '@/lib/axios';
-import type { ApiResponse, Customer, PosPaymentMethod, PosSale } from '@/types/api';
+import type { ApiResponse, Customer, PosPaymentMethod, PosSale, PosSalesReport } from '@/types/api';
 
 export interface CreateSalePayload {
   items: { productId: string; quantity: number }[];
@@ -33,5 +33,15 @@ export async function createCustomer(payload: {
   email?: string;
 }): Promise<Customer> {
   const { data } = await apiClient.post<ApiResponse<Customer>>('/pos/customers', payload);
+  return data.data;
+}
+
+export async function fetchSalesReport(
+  periodStart: string,
+  periodEnd: string,
+): Promise<PosSalesReport> {
+  const { data } = await apiClient.get<ApiResponse<PosSalesReport>>('/pos/sales/report', {
+    params: { periodStart, periodEnd },
+  });
   return data.data;
 }

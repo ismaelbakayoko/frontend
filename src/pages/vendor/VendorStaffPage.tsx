@@ -1,8 +1,14 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 import { useAuthStore } from '@/store/auth.store';
 import { useCurrentUser } from '@/hooks/useAuth';
-import { useCreateVendorStaff, useUpdateVendorStaff, useVendorStaff } from '@/hooks/useStaff';
+import {
+  useCreateVendorStaff,
+  useResetVendorStaffPassword,
+  useUpdateVendorStaff,
+  useVendorStaff,
+} from '@/hooks/useStaff';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,9 +17,12 @@ import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { FormError } from '@/components/ui/form-error';
 import { Spinner } from '@/components/ui/spinner';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
+import { TemporaryPasswordBanner } from '@/components/staff/TemporaryPasswordBanner';
 import { getApiErrorMessage } from '@/lib/errors';
+import { hasRole } from '@/lib/roles';
 import type { CreatedStaffResult } from '@/services/staff.service';
-import type { VendorStaffRole } from '@/types/api';
+import type { VendorStaff, VendorStaffRole } from '@/types/api';
 
 const ROLE_LABELS: Record<VendorStaffRole, string> = {
   manager: 'Gérant',
@@ -36,7 +45,18 @@ export function VendorStaffPage(): JSX.Element {
   const { data: staff, isLoading: isLoadingStaff } = useVendorStaff(vendorId);
   const createStaffMutation = useCreateVendorStaff(vendorId);
   const updateStaffMutation = useUpdateVendorStaff(vendorId);
+  const resetPasswordMutation = useResetVendorStaffPassword(vendorId);
   const [lastCreated, setLastCreated] = useState<CreatedStaffResult | null>(null);
+  const [memberToRevoke, setMemberToRevoke] = useState<VendorStaff | null>(null);
+  const [regeneratedPasswords, setRegeneratedPasswords] = useState<Record<string, string>>({});
+
+  const onRegeneratePassword = (staffId: string): void => {
+    resetPasswordMutation.mutate(staffId, {
+      onSuccess: ({ temporaryPassword }) =>
+        setRegeneratedPasswords((current) => ({ ...current, [staffId]: temporaryPassword })),
+      onError: (error) => toast.error(getApiErrorMessage(error, 'Régénération impossible')),
+    });
+  };
 
   const {
     register,
@@ -53,7 +73,7 @@ export function VendorStaffPage(): JSX.Element {
     );
   }
 
-  if (user?.role !== 'vendor') {
+  if (!hasRole(user, 'vendor')) {
     return (
       <Card className="mx-auto max-w-md text-center">
         <CardTitle>Accès réservé au propriétaire</CardTitle>
@@ -77,6 +97,7 @@ export function VendorStaffPage(): JSX.Element {
         onSuccess: (result) => {
           setLastCreated(result);
           reset({ fullName: '', email: '', phone: '', role: 'cashier' });
+          toast.success('Employé créé');
         },
       },
     );
@@ -140,17 +161,16 @@ export function VendorStaffPage(): JSX.Element {
         </form>
 
         {lastCreated && (
-          <div className="mt-4 rounded-lg border border-warning-200 bg-warning-50 p-4 text-sm text-warning-800">
-            <p className="font-semibold">Compte créé pour {lastCreated.staff.user?.fullName ?? 'l\'employé'}.</p>
-            <p className="mt-1">
-              Mot de passe temporaire :{' '}
-              <code className="rounded bg-white px-1.5 py-0.5 font-mono">
-                {lastCreated.temporaryPassword}
-              </code>
-            </p>
-            <p className="mt-1 text-xs">
-              Transmettez-le directement à l'employé — il ne sera plus affiché après avoir quitté cette page.
-            </p>
+          <div className="mt-4">
+            <TemporaryPasswordBanner
+              memberName={lastCreated.staff.user?.fullName ?? "l'employé"}
+              password={regeneratedPasswords[lastCreated.staff.id] ?? lastCreated.temporaryPassword}
+              isRegenerating={
+                resetPasswordMutation.isPending &&
+                resetPasswordMutation.variables === lastCreated.staff.id
+              }
+              onRegenerate={() => onRegeneratePassword(lastCreated.staff.id)}
+            />
           </div>
         )}
       </Card>
@@ -166,34 +186,83 @@ export function VendorStaffPage(): JSX.Element {
         ) : (
           <div className="space-y-3">
             {staff.map((member) => (
-              <Card key={member.id} className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <p className="font-semibold text-slate-900">{member.user.fullName}</p>
-                  <p className="text-sm text-slate-500">
-                    {member.user.email ?? member.user.phone} — {ROLE_LABELS[member.role]}
-                  </p>
+              <Card key={member.id} className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <p className="font-semibold text-slate-900">{member.user.fullName}</p>
+                    <p className="text-sm text-slate-500">
+                      {member.user.email ?? member.user.phone} — {ROLE_LABELS[member.role]}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Badge variant={member.isActive ? 'success' : 'neutral'}>
+                      {member.isActive ? 'Actif' : 'Désactivé'}
+                    </Badge>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={resetPasswordMutation.isPending}
+                      onClick={() => onRegeneratePassword(member.id)}
+                    >
+                      Régénérer le mot de passe
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={updateStaffMutation.isPending}
+                      onClick={() =>
+                        member.isActive
+                          ? setMemberToRevoke(member)
+                          : updateStaffMutation.mutate(
+                              { staffId: member.id, isActive: true },
+                              { onSuccess: () => toast.success('Accès réactivé') },
+                            )
+                      }
+                    >
+                      {member.isActive ? "Révoquer l'accès" : 'Réactiver'}
+                    </Button>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <Badge variant={member.isActive ? 'success' : 'neutral'}>
-                    {member.isActive ? 'Actif' : 'Désactivé'}
-                  </Badge>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={updateStaffMutation.isPending}
-                    onClick={() =>
-                      updateStaffMutation.mutate({ staffId: member.id, isActive: !member.isActive })
+                {regeneratedPasswords[member.id] && (
+                  <TemporaryPasswordBanner
+                    memberName={member.user.fullName}
+                    password={regeneratedPasswords[member.id]}
+                    isRegenerating={
+                      resetPasswordMutation.isPending && resetPasswordMutation.variables === member.id
                     }
-                  >
-                    {member.isActive ? "Révoquer l'accès" : 'Réactiver'}
-                  </Button>
-                </div>
+                    onRegenerate={() => onRegeneratePassword(member.id)}
+                  />
+                )}
               </Card>
             ))}
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={memberToRevoke !== null}
+        onOpenChange={(open) => !open && setMemberToRevoke(null)}
+        variant="danger"
+        title="Révoquer l'accès de cet employé ?"
+        description={`« ${memberToRevoke?.user.fullName ?? ''} » ne pourra plus se connecter tant que l'accès n'est pas réactivé.`}
+        confirmLabel="Révoquer"
+        isConfirming={updateStaffMutation.isPending}
+        onConfirm={() => {
+          if (!memberToRevoke) return;
+          updateStaffMutation.mutate(
+            { staffId: memberToRevoke.id, isActive: false },
+            {
+              onSuccess: () => {
+                setMemberToRevoke(null);
+                toast.success('Accès révoqué');
+              },
+              onError: (error) => toast.error(getApiErrorMessage(error, 'Action impossible')),
+            },
+          );
+        }}
+      />
     </div>
   );
 }

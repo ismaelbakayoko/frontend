@@ -12,3 +12,9 @@ export function getApiErrorMessage(error: unknown, fallback = 'Une erreur est su
   }
   return fallback;
 }
+
+// Distingue une fonctionnalité premium non accessible (403) d'une vraie erreur, pour afficher
+// un message d'upsell plutôt qu'un message d'échec générique.
+export function isForbidden(error: unknown): boolean {
+  return error instanceof AxiosError && error.response?.status === 403;
+}

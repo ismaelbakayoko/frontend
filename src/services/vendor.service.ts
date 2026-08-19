@@ -3,6 +3,7 @@ import type {
   ApiResponse,
   OpeningHours,
   PosPaymentMethod,
+  RevenueTrend,
   VendorDashboardStats,
   VendorProductSummary,
   VendorProfile,
@@ -33,6 +34,14 @@ export async function fetchVendorDashboard(vendorId: string): Promise<VendorDash
   return data.data;
 }
 
+export async function fetchVendorRevenueTrend(vendorId: string, days: number): Promise<RevenueTrend> {
+  const { data } = await apiClient.get<ApiResponse<RevenueTrend>>(
+    `/vendors/${vendorId}/revenue-trend`,
+    { params: { days } },
+  );
+  return data.data;
+}
+
 export interface UpdateVendorProfilePayload {
   shopName?: string;
   shopDescription?: string;
@@ -51,6 +60,21 @@ export async function updateVendorProfile(
   const { data } = await apiClient.patch<ApiResponse<VendorProfile>>(
     `/vendors/${vendorId}`,
     payload,
+  );
+  return data.data;
+}
+
+export async function requestPremiumUpgrade(vendorId: string): Promise<void> {
+  await apiClient.post(`/vendors/${vendorId}/premium-request`);
+}
+
+export async function uploadVendorDocuments(
+  vendorId: string,
+  verificationDocsUrl: string,
+): Promise<VendorProfile> {
+  const { data } = await apiClient.post<ApiResponse<VendorProfile>>(
+    `/vendors/${vendorId}/documents`,
+    { verificationDocsUrl },
   );
   return data.data;
 }

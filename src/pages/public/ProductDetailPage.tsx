@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { useAuthStore } from '@/store/auth.store';
 import { useProduct } from '@/hooks/useCatalog';
 import { useProductReviews } from '@/hooks/useReviews';
@@ -11,15 +12,18 @@ import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
 import { StarRating } from '@/components/product/StarRating';
 import { getApiErrorMessage } from '@/lib/errors';
+import { addGuestCartItem } from '@/lib/guestCart';
 
 export function ProductDetailPage(): JSX.Element {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const user = useAuthStore((state) => state.user);
   const { data: product, isLoading, isError } = useProduct(id);
   const { data: reviews } = useProductReviews(id);
   const addToCartMutation = useAddCartItem();
   const [quantity, setQuantity] = useState(1);
+  const [activeImage, setActiveImage] = useState(0);
 
   if (isLoading) {
     return (
@@ -40,7 +44,11 @@ export function ProductDetailPage(): JSX.Element {
 
   const onAddToCart = (): void => {
     if (!user) {
-      navigate('/login');
+      // Le produit visé n'est pas perdu : il est mis de côté localement puis fusionné avec le
+      // panier serveur juste après connexion/inscription (voir useAuth.ts).
+      addGuestCartItem(product.id, quantity);
+      toast.success('Produit mis de côté — connectez-vous pour finaliser votre panier');
+      navigate('/login', { state: { from: location } });
       return;
     }
     addToCartMutation.mutate({ productId: product.id, quantity });
@@ -49,11 +57,35 @@ export function ProductDetailPage(): JSX.Element {
   return (
     <div className="space-y-8">
       <div className="grid gap-8 lg:grid-cols-2">
-        <div className="aspect-square overflow-hidden rounded-xl bg-slate-100">
-          {product.images[0] ? (
-            <img src={product.images[0]} alt={product.name} className="h-full w-full object-cover" />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center text-slate-400">Pas d'image</div>
+        <div className="space-y-2">
+          <div className="aspect-square overflow-hidden rounded-xl bg-slate-100">
+            {product.images[activeImage] ? (
+              <img
+                src={product.images[activeImage]}
+                alt={product.name}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-slate-400">
+                Pas d'image
+              </div>
+            )}
+          </div>
+          {product.images.length > 1 && (
+            <div className="flex gap-2">
+              {product.images.map((image, index) => (
+                <button
+                  key={image}
+                  type="button"
+                  onClick={() => setActiveImage(index)}
+                  className={`h-16 w-16 shrink-0 overflow-hidden rounded-lg border-2 ${
+                    index === activeImage ? 'border-primary-600' : 'border-transparent'
+                  }`}
+                >
+                  <img src={image} alt="" className="h-full w-full object-cover" />
+                </button>
+              ))}
+            </div>
           )}
         </div>
 
@@ -92,9 +124,13 @@ export function ProductDetailPage(): JSX.Element {
             <Input
               type="number"
               min={1}
+              max={product.stockQuantity || undefined}
               className="w-20"
               value={quantity}
-              onChange={(event) => setQuantity(Math.max(1, Number(event.target.value)))}
+              onChange={(event) => {
+                const next = Math.max(1, Number(event.target.value));
+                setQuantity(product.stockQuantity > 0 ? Math.min(next, product.stockQuantity) : next);
+              }}
             />
             <Button
               onClick={onAddToCart}

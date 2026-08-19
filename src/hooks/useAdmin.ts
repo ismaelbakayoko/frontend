@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  fetchAdminRevenueTrend,
   fetchAdminStats,
   fetchDisputes,
   fetchPendingCompanies,
   fetchPendingVendors,
   resolveDispute,
+  updateVendorStatus,
   verifyCompany,
   verifyVendor,
   type ResolveDisputePayload,
@@ -17,6 +19,13 @@ const DISPUTES_KEY = ['admin', 'disputes'];
 
 export function useAdminStats() {
   return useQuery({ queryKey: ADMIN_STATS_KEY, queryFn: fetchAdminStats });
+}
+
+export function useAdminRevenueTrend(days: number) {
+  return useQuery({
+    queryKey: ['admin', 'stats', 'trend', days],
+    queryFn: () => fetchAdminRevenueTrend(days),
+  });
 }
 
 export function usePendingVendors() {
@@ -39,6 +48,19 @@ export function useVerifyVendor() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: PENDING_VENDORS_KEY });
       queryClient.invalidateQueries({ queryKey: ADMIN_STATS_KEY });
+    },
+  });
+}
+
+export function useUpdateVendorStatus() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ vendorId, isActive }: { vendorId: string; isActive: boolean }) =>
+      updateVendorStatus(vendorId, isActive),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ADMIN_STATS_KEY });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'vendor-lookup'] });
     },
   });
 }

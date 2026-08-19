@@ -23,9 +23,6 @@ const VERIFICATION_VARIANTS: Record<VerificationStatus, 'warning' | 'success' | 
 export function CompanyDashboardPage(): JSX.Element {
   const { data: profile, isLoading: isLoadingProfile, isError: isProfileError, refetch } = useCurrentUser();
   const companyProfile = profile?.companyProfile;
-  // Un employé de l'entreprise (CompanyStaff) n'a pas nécessairement le même compte que le
-  // propriétaire : seul ce dernier peut gérer les membres, comme pour VendorDashboardPage.
-  const isOwner = companyProfile?.userId === profile?.id;
   const { data: stats, isLoading: isLoadingStats } = useCompanyDashboard(companyProfile?.id);
 
   if (isLoadingProfile) {
@@ -97,17 +94,6 @@ export function CompanyDashboardPage(): JSX.Element {
           </div>
         )
       )}
-
-      <div className="flex flex-wrap gap-3">
-        <Button asChild variant="outline">
-          <Link to="/company/orders">Historique des commandes</Link>
-        </Button>
-        {isOwner && (
-          <Button asChild variant="outline">
-            <Link to="/company/members">Membres de l'équipe</Link>
-          </Button>
-        )}
-      </div>
     </div>
   );
 }

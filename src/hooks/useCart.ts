@@ -5,7 +5,7 @@ import { useAuthStore } from '@/store/auth.store';
 const CART_KEY = ['cart'];
 
 export function useCart() {
-  const isBuyer = useAuthStore((state) => state.user?.role === 'buyer');
+  const isBuyer = useAuthStore((state) => Boolean(state.user?.roles.includes('buyer')));
 
   return useQuery({ queryKey: CART_KEY, queryFn: fetchCart, enabled: isBuyer });
 }

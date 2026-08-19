@@ -32,6 +32,16 @@ export async function createCompanyStaff(
   return data.data;
 }
 
+export async function resetCompanyStaffPassword(
+  companyId: string,
+  staffId: string,
+): Promise<{ temporaryPassword: string }> {
+  const { data } = await apiClient.post<ApiResponse<{ temporaryPassword: string }>>(
+    `/companies/${companyId}/staff/${staffId}/reset-password`,
+  );
+  return data.data;
+}
+
 export async function updateCompanyStaff(
   companyId: string,
   staffId: string,

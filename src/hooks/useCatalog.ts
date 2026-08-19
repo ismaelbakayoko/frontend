@@ -4,6 +4,7 @@ import {
   fetchProducts,
   fetchVendorPublicProfile,
   fetchVendorStorefrontProducts,
+  searchVendors,
   type ProductQuery,
 } from '@/services/catalog.service';
 
@@ -19,6 +20,14 @@ export function useProduct(productId: string | undefined) {
     queryKey: ['catalog', 'products', productId],
     queryFn: () => fetchProduct(productId as string),
     enabled: Boolean(productId),
+  });
+}
+
+export function useSearchVendors(search: string) {
+  return useQuery({
+    queryKey: ['catalog', 'vendors', 'search', search],
+    queryFn: () => searchVendors({ search }),
+    enabled: search.trim().length > 1,
   });
 }
 

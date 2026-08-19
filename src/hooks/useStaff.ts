@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createVendorStaff,
   fetchVendorStaff,
+  resetVendorStaffPassword,
   updateVendorStaff,
   type CreateStaffPayload,
 } from '@/services/staff.service';
@@ -27,6 +28,12 @@ export function useCreateVendorStaff(vendorId: string | undefined) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: staffKey(vendorId) });
     },
+  });
+}
+
+export function useResetVendorStaffPassword(vendorId: string | undefined) {
+  return useMutation({
+    mutationFn: (staffId: string) => resetVendorStaffPassword(vendorId as string, staffId),
   });
 }
 

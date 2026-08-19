@@ -1,16 +1,40 @@
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 import { useAuthStore } from '@/store/auth.store';
 import { useCurrentUser } from '@/hooks/useAuth';
-import { useCreateDeliveryZone, useDeliveryZones, useRemoveDeliveryZone, useUpdateVendorProfile } from '@/hooks/useVendor';
+import { useVendorPublicProfile } from '@/hooks/useCatalog';
+import {
+  useCreateDeliveryZone,
+  useDeliveryZones,
+  useRemoveDeliveryZone,
+  useRequestPremiumUpgrade,
+  useUpdateDeliveryZone,
+  useUpdateVendorProfile,
+  useUploadVendorDocuments,
+} from '@/hooks/useVendor';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
 import { FormError } from '@/components/ui/form-error';
 import { Spinner } from '@/components/ui/spinner';
 import { getApiErrorMessage } from '@/lib/errors';
-import type { PosPaymentMethod } from '@/types/api';
+import { hasRole } from '@/lib/roles';
+import type { PosPaymentMethod, VerificationStatus } from '@/types/api';
+
+const VERIFICATION_LABELS: Record<VerificationStatus, string> = {
+  pending: 'En attente de validation',
+  approved: 'Boutique validée',
+  rejected: 'Boutique refusée',
+};
+
+const VERIFICATION_VARIANTS: Record<VerificationStatus, 'warning' | 'success' | 'danger'> = {
+  pending: 'warning',
+  approved: 'success',
+  rejected: 'danger',
+};
 
 const DAYS: { key: string; label: string }[] = [
   { key: 'lundi', label: 'Lundi' },
@@ -44,9 +68,18 @@ export function VendorSettingsPage(): JSX.Element {
   const vendorId = vendorProfile?.id;
 
   const updateProfileMutation = useUpdateVendorProfile(vendorId);
+  const uploadDocumentsMutation = useUploadVendorDocuments(vendorId);
+  const { data: publicProfile } = useVendorPublicProfile(vendorId);
+  const requestPremiumMutation = useRequestPremiumUpgrade(vendorId);
   const { data: zones, isLoading: isLoadingZones } = useDeliveryZones(vendorId);
   const createZoneMutation = useCreateDeliveryZone(vendorId);
   const removeZoneMutation = useRemoveDeliveryZone(vendorId);
+  const updateZoneMutation = useUpdateDeliveryZone(vendorId);
+
+  const [documentsUrl, setDocumentsUrl] = useState('');
+  const [editingZoneId, setEditingZoneId] = useState<string | null>(null);
+  const [editZoneName, setEditZoneName] = useState('');
+  const [editZoneFee, setEditZoneFee] = useState('');
 
   const { register, handleSubmit, reset } = useForm<SettingsFormValues>({
     defaultValues: { openingHours: {}, acceptedPaymentMethods: [] },
@@ -83,7 +116,7 @@ export function VendorSettingsPage(): JSX.Element {
     );
   }
 
-  if (user?.role !== 'vendor' || !vendorProfile || !vendorId) {
+  if (!hasRole(user, 'vendor') || !vendorProfile || !vendorId) {
     return (
       <Card className="mx-auto max-w-md text-center">
         <CardTitle>Accès réservé au propriétaire</CardTitle>
@@ -93,6 +126,8 @@ export function VendorSettingsPage(): JSX.Element {
       </Card>
     );
   }
+
+  const currentPlan = publicProfile?.subscriptions?.[0]?.plan ?? 'free';
 
   const onSubmit = (values: SettingsFormValues): void => {
     updateProfileMutation.mutate({
@@ -111,12 +146,83 @@ export function VendorSettingsPage(): JSX.Element {
     );
   };
 
+  const onSubmitDocuments = (): void => {
+    if (!documentsUrl.trim()) return;
+    uploadDocumentsMutation.mutate(documentsUrl.trim(), {
+      onSuccess: () => setDocumentsUrl(''),
+    });
+  };
+
+  const startEditZone = (zoneId: string, name: string, fee: number): void => {
+    setEditingZoneId(zoneId);
+    setEditZoneName(name);
+    setEditZoneFee(String(fee));
+  };
+
+  const cancelEditZone = (): void => {
+    setEditingZoneId(null);
+  };
+
+  const saveEditZone = (): void => {
+    if (!editingZoneId || !editZoneName.trim() || !editZoneFee) return;
+    updateZoneMutation.mutate(
+      { zoneId: editingZoneId, payload: { name: editZoneName.trim(), fee: Number(editZoneFee) } },
+      { onSuccess: () => setEditingZoneId(null) },
+    );
+  };
+
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Paramètres de la boutique</h1>
-        <p className="text-slate-600">Logo, horaires, moyens de paiement et zones de livraison.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Paramètres de la boutique</h1>
+          <p className="text-slate-600">Logo, horaires, moyens de paiement et zones de livraison.</p>
+        </div>
+        <Badge variant={VERIFICATION_VARIANTS[vendorProfile.verificationStatus]}>
+          {VERIFICATION_LABELS[vendorProfile.verificationStatus]}
+        </Badge>
       </div>
+
+      <Card className="p-6">
+        <CardHeader>
+          <CardTitle>Vérification de la boutique</CardTitle>
+          <CardDescription>
+            Soumettez vos documents justificatifs (pièce d'identité, registre de commerce) pour
+            validation par l'administration. Comme pour le logo, hébergez le fichier sur Supabase
+            Storage puis collez son URL ici.
+          </CardDescription>
+        </CardHeader>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex-1">
+            <Label htmlFor="documentsUrl">URL des documents</Label>
+            <Input
+              id="documentsUrl"
+              placeholder="https://..."
+              value={documentsUrl}
+              onChange={(event) => setDocumentsUrl(event.target.value)}
+            />
+          </div>
+          <Button
+            type="button"
+            onClick={onSubmitDocuments}
+            disabled={uploadDocumentsMutation.isPending || !documentsUrl.trim()}
+          >
+            {uploadDocumentsMutation.isPending ? 'Envoi...' : 'Soumettre pour vérification'}
+          </Button>
+        </div>
+
+        {uploadDocumentsMutation.isError && (
+          <FormError
+            message={getApiErrorMessage(uploadDocumentsMutation.error, 'Envoi impossible')}
+          />
+        )}
+        {uploadDocumentsMutation.isSuccess && (
+          <p className="mt-2 text-sm text-success-600">
+            Documents soumis, votre boutique repasse en attente de validation.
+          </p>
+        )}
+      </Card>
 
       <Card className="p-6">
         <CardHeader>
@@ -189,6 +295,37 @@ export function VendorSettingsPage(): JSX.Element {
         </form>
       </Card>
 
+      <Card id="abonnement" className="scroll-mt-6 p-6">
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <CardTitle>Abonnement</CardTitle>
+            <Badge variant={currentPlan === 'premium' ? 'success' : 'neutral'}>
+              {currentPlan === 'premium' ? 'Premium' : 'Gratuit'}
+            </Badge>
+          </div>
+          <CardDescription>
+            Le plan premium débloque la caisse (POS), le suivi de stock avancé, les fournisseurs,
+            les rapports financiers et les statistiques de vente.
+          </CardDescription>
+        </CardHeader>
+
+        {currentPlan !== 'premium' && (
+          <Button
+            type="button"
+            disabled={requestPremiumMutation.isPending}
+            onClick={() =>
+              requestPremiumMutation.mutate(undefined, {
+                onSuccess: () => toast.success('Votre demande a été transmise à notre équipe'),
+                onError: (error) =>
+                  toast.error(getApiErrorMessage(error, 'Impossible d\'envoyer la demande')),
+              })
+            }
+          >
+            {requestPremiumMutation.isPending ? 'Envoi...' : 'Passer premium'}
+          </Button>
+        )}
+      </Card>
+
       <Card className="p-6">
         <CardHeader>
           <CardTitle>Zones de livraison</CardTitle>
@@ -227,24 +364,58 @@ export function VendorSettingsPage(): JSX.Element {
           <p className="mt-4 text-sm text-slate-500">Aucune zone de livraison configurée.</p>
         ) : (
           <div className="mt-4 space-y-2">
-            {zones.map((zone) => (
-              <div
-                key={zone.id}
-                className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2"
-              >
-                <span className="text-sm text-slate-700">
-                  {zone.name} — {zone.fee.toLocaleString('fr-FR')} FCFA
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={removeZoneMutation.isPending}
-                  onClick={() => removeZoneMutation.mutate(zone.id)}
+            {zones.map((zone) =>
+              editingZoneId === zone.id ? (
+                <div
+                  key={zone.id}
+                  className="flex flex-wrap items-end gap-3 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2"
                 >
-                  Supprimer
-                </Button>
-              </div>
-            ))}
+                  <Input
+                    className="w-40"
+                    value={editZoneName}
+                    onChange={(event) => setEditZoneName(event.target.value)}
+                  />
+                  <Input
+                    className="w-32"
+                    type="number"
+                    value={editZoneFee}
+                    onChange={(event) => setEditZoneFee(event.target.value)}
+                  />
+                  <Button size="sm" disabled={updateZoneMutation.isPending} onClick={saveEditZone}>
+                    {updateZoneMutation.isPending ? 'Enregistrement...' : 'Enregistrer'}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={cancelEditZone}>
+                    Annuler
+                  </Button>
+                </div>
+              ) : (
+                <div
+                  key={zone.id}
+                  className="flex items-center justify-between rounded-lg border border-slate-100 px-3 py-2"
+                >
+                  <span className="text-sm text-slate-700">
+                    {zone.name} — {zone.fee.toLocaleString('fr-FR')} FCFA
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => startEditZone(zone.id, zone.name, zone.fee)}
+                    >
+                      Modifier
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={removeZoneMutation.isPending}
+                      onClick={() => removeZoneMutation.mutate(zone.id)}
+                    >
+                      Supprimer
+                    </Button>
+                  </div>
+                </div>
+              ),
+            )}
           </div>
         )}
       </Card>

@@ -20,7 +20,26 @@ export interface AuthenticatedUser {
   email?: string;
   phone?: string;
   fullName: string;
-  role: UserRole;
+  roles: UserRole[];
+}
+
+// --- Utilisateurs (administration) ---
+
+export interface AdminUserSummary {
+  id: string;
+  fullName: string;
+  email?: string | null;
+  phone?: string | null;
+  roles: UserRole[];
+  isVerified: boolean;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface AdminUserDetail extends AdminUserSummary {
+  vendorProfile: { id: string; shopName: string } | null;
+  companyProfile: { id: string; companyName: string } | null;
+  orderCount: number;
 }
 
 export type VerificationStatus = 'pending' | 'approved' | 'rejected';
@@ -35,10 +54,13 @@ export interface OpeningHoursDay {
 
 export type OpeningHours = Record<string, OpeningHoursDay>;
 
+export type SubscriptionPlan = 'free' | 'premium';
+
 export interface VendorProfile {
   id: string;
   userId: string;
   shopName: string;
+  subscriptions?: { plan: SubscriptionPlan; isActive: boolean }[];
   shopDescription?: string | null;
   shopLogoUrl?: string | null;
   shopBannerUrl?: string | null;
@@ -104,6 +126,43 @@ export interface StockAlertProduct {
   stockQuantity: number;
   lowStockThreshold: number;
   stockStatus: StockStatus;
+}
+
+export interface Supplier {
+  id: string;
+  vendorId: string;
+  name: string;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  balance: number;
+  createdAt: string;
+}
+
+export interface StockEntry {
+  id: string;
+  vendorId: string;
+  productId: string;
+  supplierId?: string | null;
+  quantityAdded: number;
+  unitCost: number;
+  totalCost: number;
+  date: string;
+  notes?: string | null;
+  createdAt: string;
+  product: { name: string };
+  supplier?: { name: string } | null;
+}
+
+export interface InventoryOverview {
+  activeProductCount: number;
+  totalUnitsInStock: number;
+  totalRetailValue: number;
+  lowStockCount: number;
+  outOfStockCount: number;
+  entriesThisMonth: number;
+  unitsAddedThisMonth: number;
+  entriesValueThisMonth: number;
 }
 
 // Champs minimaux nécessaires aux sélecteurs de produit (ajustement de stock) — pas une
@@ -321,6 +380,20 @@ export interface DeliveryAddress {
   contactPhone?: string;
 }
 
+// --- Suivi de livraison ---
+
+export type DeliveryTrackingStatus = 'preparing' | 'in_transit' | 'delivered' | 'failed';
+
+export interface DeliveryTrackingEntry {
+  id: string;
+  vendorOrderId: string;
+  status: DeliveryTrackingStatus;
+  notes?: string | null;
+  locationLat?: number | null;
+  locationLng?: number | null;
+  createdAt: string;
+}
+
 export interface OrderVendorSubOrder {
   id: string;
   vendorId: string;
@@ -420,6 +493,62 @@ export interface AdminStats {
   totalRevenue: number;
 }
 
+export interface RevenueTrendPoint {
+  date: string;
+  revenue: number;
+  orderCount: number;
+}
+
+export interface RevenueTrend {
+  days: RevenueTrendPoint[];
+}
+
+// --- Statistiques (module Analytics) ---
+
+export interface VendorTopProduct {
+  productId: string;
+  name: string;
+  quantitySold: number;
+  revenue: number;
+}
+
+export interface VendorCategoryRevenue {
+  categoryId: number;
+  categoryName: string;
+  revenue: number;
+}
+
+export interface VendorAnalyticsOverview {
+  period: { start: string; end: string };
+  revenue: { current: number; previous: number; changePercent: number | null };
+  orderStatusBreakdown: Record<VendorOrderStatus, number>;
+  topProducts: VendorTopProduct[];
+  revenueByCategory: VendorCategoryRevenue[];
+}
+
+export interface TopVendor {
+  vendorId: string;
+  shopName: string;
+  city: string | null;
+  revenue: number;
+  orderCount: number;
+}
+
+export interface AccountingSummary {
+  period: { start: string; end: string };
+  revenue: number;
+  totalExpenses: number;
+  margin: number;
+  onlineSalesCount: number;
+  posSalesCount: number;
+}
+
+export interface PosSalesReport {
+  period: { start: string; end: string };
+  salesCount: number;
+  totalRevenue: number;
+}
+
 export type DisputeStatus = 'open' | 'in_review' | 'resolved' | 'closed';
 export type DisputeReason = 'not_delivered' | 'wrong_product' | 'damaged' | 'other';
 
@@ -456,4 +585,55 @@ export interface Dispute {
   updatedAt: string;
   buyer: { fullName: string; email?: string | null };
   vendorOrder?: { id: string; subtotal: number; status: VendorOrderStatus };
+}
+
+// --- Promotions ---
+
+export type PromotionDiscountType = 'percentage' | 'fixed_amount';
+
+export interface Promotion {
+  id: string;
+  vendorId: string;
+  code: string;
+  discountType: PromotionDiscountType;
+  discountValue: number;
+  minOrderAmount?: number | null;
+  startsAt: string;
+  endsAt: string;
+  usageLimit?: number | null;
+  usageCount: number;
+  isActive: boolean;
+  createdAt: string;
+}
+
+// --- Devis (B2B) ---
+
+export type QuoteStatus = 'requested' | 'responded' | 'accepted' | 'rejected' | 'expired' | 'converted';
+
+export interface QuoteItem {
+  id: string;
+  quoteId: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPrice?: number | null;
+  subtotal?: number | null;
+}
+
+export interface Quote {
+  id: string;
+  buyerId: string;
+  vendorId: string;
+  companyId?: string | null;
+  orderId?: string | null;
+  status: QuoteStatus;
+  buyerNotes?: string | null;
+  vendorMessage?: string | null;
+  validUntil?: string | null;
+  totalAmount?: number | null;
+  createdAt: string;
+  updatedAt: string;
+  items: QuoteItem[];
+  vendor?: { id: string; shopName: string };
+  buyer?: { id: string; fullName: string };
 }

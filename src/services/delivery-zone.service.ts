@@ -28,3 +28,15 @@ export async function createDeliveryZone(
 export async function removeDeliveryZone(vendorId: string, zoneId: string): Promise<void> {
   await apiClient.delete(`/vendors/${vendorId}/delivery-zones/${zoneId}`);
 }
+
+export async function updateDeliveryZone(
+  vendorId: string,
+  zoneId: string,
+  payload: Partial<DeliveryZonePayload>,
+): Promise<DeliveryZone> {
+  const { data } = await apiClient.patch<ApiResponse<DeliveryZone>>(
+    `/vendors/${vendorId}/delivery-zones/${zoneId}`,
+    payload,
+  );
+  return data.data;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 import { useCategories, useCreateCategory, useRemoveCategory, useUpdateCategory } from '@/hooks/useCategories';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -8,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { FormError } from '@/components/ui/form-error';
 import { Spinner } from '@/components/ui/spinner';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
 import { getApiErrorMessage } from '@/lib/errors';
 import type { Category } from '@/types/api';
 
@@ -29,12 +31,33 @@ function slugify(value: string): string {
     .replace(/(^-|-$)/g, '');
 }
 
+// Aplatit l'arbre pour le select "catégorie parente" (profondeur illimitée, voir CategoriesService
+// côté backend), avec une indentation qui reflète le niveau de chaque catégorie.
+function flattenForSelect(categories: Category[], depth = 0): { category: Category; depth: number }[] {
+  return categories.flatMap((category) => [
+    { category, depth },
+    ...flattenForSelect(category.children ?? [], depth + 1),
+  ]);
+}
+
+// Vérifie que `candidateId` n'est pas dans le sous-arbre de `excludedId`, pour ne pas proposer
+// dans le select un parent qui créerait un cycle (le backend refuse déjà, mais autant ne pas
+// afficher une option vouée à échouer).
+function isDescendantOf(categories: Category[], excludedId: number, candidateId: number): boolean {
+  const excluded = categories
+    .flatMap((category) => flattenForSelect([category]))
+    .find(({ category }) => category.id === excludedId)?.category;
+  if (!excluded) return false;
+  return flattenForSelect(excluded.children ?? []).some(({ category }) => category.id === candidateId);
+}
+
 export function AdminCategoriesPage(): JSX.Element {
   const { data: categories, isLoading } = useCategories();
   const createMutation = useCreateCategory();
   const updateMutation = useUpdateCategory();
   const removeMutation = useRemoveCategory();
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [categoryToDelete, setCategoryToDelete] = useState<Category | null>(null);
 
   const {
     register,
@@ -56,6 +79,11 @@ export function AdminCategoriesPage(): JSX.Element {
   }, [editingCategory, reset]);
 
   const rootCategories = categories ?? [];
+  const parentOptions = flattenForSelect(rootCategories).filter(
+    ({ category }) =>
+      category.id !== editingCategory?.id &&
+      !(editingCategory && isDescendantOf(rootCategories, editingCategory.id, category.id)),
+  );
   const isSaving = createMutation.isPending || updateMutation.isPending;
 
   const onSubmit = (values: CategoryFormValues): void => {
@@ -72,9 +100,14 @@ export function AdminCategoriesPage(): JSX.Element {
     };
 
     if (editingCategory) {
-      updateMutation.mutate({ categoryId: editingCategory.id, payload }, { onSuccess: onDone });
+      updateMutation.mutate(
+        { categoryId: editingCategory.id, payload },
+        { onSuccess: () => { onDone(); toast.success('Catégorie mise à jour'); } },
+      );
     } else {
-      createMutation.mutate(payload, { onSuccess: onDone });
+      createMutation.mutate(payload, {
+        onSuccess: () => { onDone(); toast.success('Catégorie créée'); },
+      });
     }
   };
 
@@ -93,7 +126,9 @@ export function AdminCategoriesPage(): JSX.Element {
       <Card className="p-6">
         <CardHeader>
           <CardTitle>{editingCategory ? 'Modifier la catégorie' : 'Ajouter une catégorie'}</CardTitle>
-          <CardDescription>Deux niveaux : catégories racines et sous-catégories.</CardDescription>
+          <CardDescription>
+            Une catégorie racine, ou une sous-catégorie de n'importe quelle catégorie existante.
+          </CardDescription>
         </CardHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -121,13 +156,11 @@ export function AdminCategoriesPage(): JSX.Element {
               <Label htmlFor="parentId">Catégorie parente (optionnel)</Label>
               <Select id="parentId" {...register('parentId')}>
                 <option value="">Aucune (catégorie racine)</option>
-                {rootCategories
-                  .filter((category) => category.id !== editingCategory?.id)
-                  .map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
+                {parentOptions.map(({ category, depth }) => (
+                  <option key={category.id} value={category.id}>
+                    {'—'.repeat(depth)} {category.name}
+                  </option>
+                ))}
               </Select>
             </div>
             <div>
@@ -168,53 +201,80 @@ export function AdminCategoriesPage(): JSX.Element {
           <Card className="text-center text-sm text-slate-500">Aucune catégorie.</Card>
         ) : (
           rootCategories.map((category) => (
-            <div key={category.id} className="space-y-2">
-              <CategoryRow
-                category={category}
-                onEdit={setEditingCategory}
-                onRemove={(id) => removeMutation.mutate(id)}
-                isRemoving={removeMutation.isPending}
-              />
-              {(category.children ?? []).map((child) => (
-                <div key={child.id} className="ml-6">
-                  <CategoryRow
-                    category={child}
-                    onEdit={setEditingCategory}
-                    onRemove={(id) => removeMutation.mutate(id)}
-                    isRemoving={removeMutation.isPending}
-                  />
-                </div>
-              ))}
-            </div>
+            <CategoryTree
+              key={category.id}
+              category={category}
+              depth={0}
+              onEdit={setEditingCategory}
+              onRemove={setCategoryToDelete}
+              isRemoving={removeMutation.isPending}
+            />
           ))
         )}
       </section>
+
+      <ConfirmDialog
+        open={categoryToDelete !== null}
+        onOpenChange={(open) => !open && setCategoryToDelete(null)}
+        variant="danger"
+        title="Supprimer cette catégorie ?"
+        description={`« ${categoryToDelete?.name ?? ''} » sera retirée de l'arborescence. Les sous-catégories ou produits qui en dépendent doivent d'abord être déplacés.`}
+        confirmLabel="Supprimer"
+        isConfirming={removeMutation.isPending}
+        onConfirm={() => {
+          if (!categoryToDelete) return;
+          removeMutation.mutate(categoryToDelete.id, {
+            onSuccess: () => {
+              setCategoryToDelete(null);
+              toast.success('Catégorie supprimée');
+            },
+            onError: (error) => {
+              setCategoryToDelete(null);
+              toast.error(getApiErrorMessage(error, 'Suppression impossible'));
+            },
+          });
+        }}
+      />
     </div>
   );
 }
 
-function CategoryRow({
+function CategoryTree({
   category,
+  depth,
   onEdit,
   onRemove,
   isRemoving,
 }: {
   category: Category;
+  depth: number;
   onEdit: (category: Category) => void;
-  onRemove: (id: number) => void;
+  onRemove: (category: Category) => void;
   isRemoving: boolean;
 }): JSX.Element {
   return (
-    <Card className="flex items-center justify-between gap-4">
-      <p className="font-medium text-slate-900">{category.name}</p>
-      <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => onEdit(category)}>
-          Modifier
-        </Button>
-        <Button size="sm" variant="danger" disabled={isRemoving} onClick={() => onRemove(category.id)}>
-          Supprimer
-        </Button>
-      </div>
-    </Card>
+    <div className="space-y-2" style={{ marginLeft: depth > 0 ? 24 : 0 }}>
+      <Card className="flex items-center justify-between gap-4">
+        <p className="font-medium text-slate-900">{category.name}</p>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={() => onEdit(category)}>
+            Modifier
+          </Button>
+          <Button size="sm" variant="danger" disabled={isRemoving} onClick={() => onRemove(category)}>
+            Supprimer
+          </Button>
+        </div>
+      </Card>
+      {(category.children ?? []).map((child) => (
+        <CategoryTree
+          key={child.id}
+          category={child}
+          depth={depth + 1}
+          onEdit={onEdit}
+          onRemove={onRemove}
+          isRemoving={isRemoving}
+        />
+      ))}
+    </div>
   );
 }

@@ -1,6 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMarkAllNotificationsAsRead, useMarkNotificationAsRead, useNotifications } from '@/hooks/useNotifications';
+import { useAuthStore } from '@/store/auth.store';
+import { primaryRole } from '@/lib/roles';
+import { DASHBOARD_ENTRY } from '@/config/navigation';
 import { Button } from '@/components/ui/button';
+import type { AppNotification, AuthenticatedUser } from '@/types/api';
+
+// Chaque type de notification mène à l'espace où l'action correspondante se traite. Les commandes
+// et litiges n'ont pas de page dédiée par id côté front (tout est consolidé dans les listes), donc
+// on route vers cette liste plutôt que de tenter un lien profond qui n'existe pas.
+function notificationTarget(notification: AppNotification, user: AuthenticatedUser): string {
+  switch (notification.type) {
+    case 'order_confirmed':
+    case 'order_delivered':
+    case 'new_order':
+    case 'dispute_update':
+      return '/buyer';
+    case 'low_stock':
+      return '/vendor/stock';
+    case 'subscription':
+      return DASHBOARD_ENTRY[primaryRole(user)].path;
+    default:
+      return '/';
+  }
+}
 
 export function NotificationBell(): JSX.Element {
   const { data: notifications } = useNotifications();
@@ -8,6 +32,8 @@ export function NotificationBell(): JSX.Element {
   const markAllAsReadMutation = useMarkAllNotificationsAsRead();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
 
   const unreadCount = notifications?.filter((notification) => !notification.isRead).length ?? 0;
 
@@ -64,6 +90,10 @@ export function NotificationBell(): JSX.Element {
                   onClick={() => {
                     if (!notification.isRead) {
                       markAsReadMutation.mutate(notification.id);
+                    }
+                    setIsOpen(false);
+                    if (user) {
+                      navigate(notificationTarget(notification, user));
                     }
                   }}
                   className={`block w-full rounded-lg px-2 py-2 text-left text-sm hover:bg-slate-50 ${

@@ -6,10 +6,19 @@ import type {
   PaginationMeta,
   PendingCompany,
   PendingVendor,
+  RevenueTrend,
+  VendorProfile,
 } from '@/types/api';
 
 export async function fetchAdminStats(): Promise<AdminStats> {
   const { data } = await apiClient.get<ApiResponse<AdminStats>>('/admin/stats');
+  return data.data;
+}
+
+export async function fetchAdminRevenueTrend(days: number): Promise<RevenueTrend> {
+  const { data } = await apiClient.get<ApiResponse<RevenueTrend>>('/admin/stats/trend', {
+    params: { days },
+  });
   return data.data;
 }
 
@@ -27,6 +36,14 @@ export async function verifyVendor(
   const { data } = await apiClient.patch<ApiResponse<PendingVendor>>(
     `/admin/vendors/${vendorId}/verify`,
     payload,
+  );
+  return data.data;
+}
+
+export async function updateVendorStatus(vendorId: string, isActive: boolean): Promise<VendorProfile> {
+  const { data } = await apiClient.patch<ApiResponse<VendorProfile>>(
+    `/admin/vendors/${vendorId}/status`,
+    { isActive },
   );
   return data.data;
 }

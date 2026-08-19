@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
-import { useAuthStore } from '@/store/auth.store';
 import { useCurrentUser } from '@/hooks/useAuth';
-import { useVendorDashboard } from '@/hooks/useVendor';
+import { useVendorDashboard, useVendorRevenueTrend } from '@/hooks/useVendor';
 import { useStockAlerts } from '@/hooks/useStock';
+import { RevenueTrendChart } from '@/components/charts/RevenueTrendChart';
 import { StatCard } from '@/components/ui/stat-card';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardDescription, CardTitle } from '@/components/ui/card';
@@ -23,11 +23,11 @@ const VERIFICATION_VARIANTS: Record<VerificationStatus, 'warning' | 'success' | 
 };
 
 export function VendorDashboardPage(): JSX.Element {
-  const user = useAuthStore((state) => state.user);
   const { data: profile, isLoading: isLoadingProfile, isError: isProfileError, refetch } = useCurrentUser();
   const vendorProfile = profile?.vendorProfile;
   const { data: stats, isLoading: isLoadingStats } = useVendorDashboard(vendorProfile?.id);
   const { data: stockAlerts } = useStockAlerts();
+  const { data: revenueTrend } = useVendorRevenueTrend(vendorProfile?.id, 30);
 
   if (isLoadingProfile) {
     return (
@@ -87,43 +87,34 @@ export function VendorDashboardPage(): JSX.Element {
         </div>
       ) : (
         stats && (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
-            <StatCard label="Produits actifs" value={stats.productCount} />
-            <StatCard label="Commandes en attente" value={stats.pendingOrders} />
-            <StatCard label="CA du mois" value={`${stats.monthRevenue.toLocaleString('fr-FR')} FCFA`} />
-            <StatCard label="Solde portefeuille" value={`${stats.walletBalance.toLocaleString('fr-FR')} FCFA`} />
-            <StatCard label="Alertes de stock" value={stockAlerts?.length ?? 0} />
-          </div>
+          <>
+            {stats.productCount === 0 && (
+              <Card className="flex flex-col items-start justify-between gap-4 border-primary-100 bg-primary-50 sm:flex-row sm:items-center">
+                <div>
+                  <CardTitle>Votre boutique n'a pas encore de produit</CardTitle>
+                  <CardDescription className="mt-1">
+                    Ajoutez votre premier produit pour commencer à apparaître dans le catalogue.
+                  </CardDescription>
+                </div>
+                <Button asChild className="shrink-0">
+                  <Link to="/vendor/products">Ajouter mon premier produit</Link>
+                </Button>
+              </Card>
+            )}
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
+              <StatCard label="Produits actifs" value={stats.productCount} />
+              <StatCard label="Commandes en attente" value={stats.pendingOrders} />
+              <StatCard label="CA du mois" value={`${stats.monthRevenue.toLocaleString('fr-FR')} FCFA`} />
+              <StatCard label="Solde portefeuille" value={`${stats.walletBalance.toLocaleString('fr-FR')} FCFA`} />
+              <StatCard label="Alertes de stock" value={stockAlerts?.length ?? 0} />
+            </div>
+          </>
         )
       )}
 
-      <div className="flex flex-wrap gap-3">
-        <Button asChild variant="outline">
-          <Link to="/vendor/products">Produits</Link>
-        </Button>
-        <Button asChild variant="outline">
-          <Link to="/vendor/stock">Gérer le stock</Link>
-        </Button>
-        {user?.role === 'vendor' && (
-          <>
-            <Button asChild variant="outline">
-              <Link to="/vendor/pos">Point de vente</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link to="/vendor/orders">Commandes en ligne</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link to="/vendor/invoices">Factures</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link to="/vendor/settings">Paramètres de la boutique</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link to="/vendor/staff">Employés</Link>
-            </Button>
-          </>
-        )}
-      </div>
+      {revenueTrend && (
+        <RevenueTrendChart title="Chiffre d'affaires (30 derniers jours)" data={revenueTrend.days} />
+      )}
     </div>
   );
 }

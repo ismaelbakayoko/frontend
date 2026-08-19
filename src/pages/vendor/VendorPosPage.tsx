@@ -1,18 +1,18 @@
 import { useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
-import { AxiosError } from 'axios';
 import { useMyProducts } from '@/hooks/useProducts';
 import { useCreateCustomer, useCreateSale, useCustomers, usePosSales } from '@/hooks/usePos';
 import { useGenerateInvoiceForPosSale } from '@/hooks/useInvoices';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { FormError } from '@/components/ui/form-error';
 import { Spinner } from '@/components/ui/spinner';
-import { getApiErrorMessage } from '@/lib/errors';
+import { PremiumFeatureGate } from '@/components/vendor/PremiumFeatureGate';
+import { getApiErrorMessage, isForbidden } from '@/lib/errors';
 import type { PosPaymentMethod } from '@/types/api';
 
 const PAYMENT_METHODS: { value: PosPaymentMethod; label: string }[] = [
@@ -28,10 +28,6 @@ interface SaleFormValues {
   paymentMethod: PosPaymentMethod;
   customerId: string;
   notes: string;
-}
-
-function isForbidden(error: unknown): boolean {
-  return error instanceof AxiosError && error.response?.status === 403;
 }
 
 export function VendorPosPage(): JSX.Element {
@@ -57,14 +53,7 @@ export function VendorPosPage(): JSX.Element {
   const { fields, append, remove } = useFieldArray({ control, name: 'items' });
 
   if (isSalesError && isForbidden(salesError)) {
-    return (
-      <Card className="mx-auto max-w-md text-center">
-        <CardTitle>Fonctionnalité premium</CardTitle>
-        <CardDescription className="mt-1">
-          Le point de vente (caisse) nécessite un abonnement premium actif.
-        </CardDescription>
-      </Card>
-    );
+    return <PremiumFeatureGate description="Le point de vente (caisse) nécessite un abonnement premium actif." />;
   }
 
   const activeProducts = products?.filter((product) => product.isActive) ?? [];

@@ -1,9 +1,11 @@
 import { Link, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import { useCart, useRemoveCartItem, useUpdateCartItem } from '@/hooks/useCart';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { getApiErrorMessage } from '@/lib/errors';
 import type { CartItemDetail } from '@/types/api';
 
 function groupByVendor(items: CartItemDetail[]): Map<string, CartItemDetail[]> {
@@ -66,7 +68,13 @@ export function CartPage(): JSX.Element {
                     onBlur={(event) => {
                       const quantity = Math.max(1, Number(event.target.value));
                       if (quantity !== item.quantity) {
-                        updateMutation.mutate({ itemId: item.id, quantity });
+                        updateMutation.mutate(
+                          { itemId: item.id, quantity },
+                          {
+                            onError: (error) =>
+                              toast.error(getApiErrorMessage(error, 'Mise à jour impossible')),
+                          },
+                        );
                       }
                     }}
                   />
@@ -76,8 +84,13 @@ export function CartPage(): JSX.Element {
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={removeMutation.isPending}
-                    onClick={() => removeMutation.mutate(item.id)}
+                    disabled={removeMutation.isPending && removeMutation.variables === item.id}
+                    onClick={() =>
+                      removeMutation.mutate(item.id, {
+                        onError: (error) =>
+                          toast.error(getApiErrorMessage(error, 'Suppression impossible')),
+                      })
+                    }
                   >
                     Retirer
                   </Button>

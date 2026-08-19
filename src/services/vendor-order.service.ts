@@ -20,3 +20,11 @@ export async function updateVendorOrderStatus(
   );
   return data.data;
 }
+
+export async function cancelVendorOrder(vendorOrderId: string, reason: string): Promise<VendorOrder> {
+  const { data } = await apiClient.post<ApiResponse<VendorOrder>>(
+    `/vendor-orders/${vendorOrderId}/cancel`,
+    { reason },
+  );
+  return data.data;
+}

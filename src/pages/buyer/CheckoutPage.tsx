@@ -28,6 +28,7 @@ interface CheckoutFormValues {
   contactPhone: string;
   paymentMethod: OrderPaymentMethod;
   notes: string;
+  promoCode: string;
 }
 
 export function CheckoutPage(): JSX.Element {
@@ -35,6 +36,9 @@ export function CheckoutPage(): JSX.Element {
   const createOrderMutation = useCreateOrder();
   const initiatePaymentMutation = useInitiatePayment();
   const [isRedirecting, setIsRedirecting] = useState(false);
+  // Si le paiement échoue après création de la commande, on relance le paiement sur cette même
+  // commande au clic suivant au lieu d'en recréer une (voir onSubmit) — évite les doublons.
+  const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
 
   const {
     register,
@@ -48,7 +52,22 @@ export function CheckoutPage(): JSX.Element {
 
   const total = items?.reduce((sum, item) => sum + item.product.price * item.quantity, 0) ?? 0;
 
+  const payFor = (orderId: string): void => {
+    setIsRedirecting(true);
+    initiatePaymentMutation.mutate(orderId, {
+      onSuccess: ({ checkoutUrl }) => {
+        window.location.href = checkoutUrl;
+      },
+      onError: () => setIsRedirecting(false),
+    });
+  };
+
   const onSubmit = (values: CheckoutFormValues): void => {
+    if (createdOrderId) {
+      payFor(createdOrderId);
+      return;
+    }
+
     createOrderMutation.mutate(
       {
         deliveryType: values.deliveryType,
@@ -63,16 +82,12 @@ export function CheckoutPage(): JSX.Element {
             : undefined,
         paymentMethod: values.paymentMethod,
         notes: values.notes || undefined,
+        promoCode: values.promoCode || undefined,
       },
       {
         onSuccess: (order) => {
-          setIsRedirecting(true);
-          initiatePaymentMutation.mutate(order.id, {
-            onSuccess: ({ checkoutUrl }) => {
-              window.location.href = checkoutUrl;
-            },
-            onError: () => setIsRedirecting(false),
-          });
+          setCreatedOrderId(order.id);
+          payFor(order.id);
         },
       },
     );
@@ -87,6 +102,22 @@ export function CheckoutPage(): JSX.Element {
   return (
     <div className="mx-auto max-w-xl space-y-6">
       <h1 className="text-2xl font-bold text-slate-900">Finaliser la commande</h1>
+
+      <Card className="p-6">
+        <CardTitle className="mb-4">Votre commande</CardTitle>
+        <div className="space-y-2">
+          {items.map((item) => (
+            <div key={item.id} className="flex items-center justify-between gap-4 text-sm">
+              <span className="text-slate-700">
+                {item.product.name} <span className="text-slate-400">× {item.quantity}</span>
+              </span>
+              <span className="shrink-0 font-medium text-slate-900">
+                {(item.product.price * item.quantity).toLocaleString('fr-FR')} FCFA
+              </span>
+            </div>
+          ))}
+        </div>
+      </Card>
 
       <Card className="p-6">
         <CardTitle className="mb-4">Livraison</CardTitle>
@@ -142,6 +173,11 @@ export function CheckoutPage(): JSX.Element {
             <Input id="notes" {...register('notes')} />
           </div>
 
+          <div>
+            <Label htmlFor="promoCode">Code promo (optionnel)</Label>
+            <Input id="promoCode" placeholder="RENTREE10" {...register('promoCode')} />
+          </div>
+
           <div className="flex items-center justify-between border-t border-slate-100 pt-4">
             <p className="text-lg font-bold text-slate-900">Total : {total.toLocaleString('fr-FR')} FCFA</p>
           </div>
@@ -157,7 +193,11 @@ export function CheckoutPage(): JSX.Element {
 
           <Button type="submit" className="w-full" disabled={isSubmitting}>
             {isSubmitting && <Spinner className="h-4 w-4 text-current" />}
-            {isSubmitting ? 'Redirection vers le paiement...' : 'Payer et confirmer'}
+            {isSubmitting
+              ? 'Redirection vers le paiement...'
+              : createdOrderId
+                ? 'Réessayer le paiement'
+                : 'Payer et confirmer'}
           </Button>
         </form>
       </Card>

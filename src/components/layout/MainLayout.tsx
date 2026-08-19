@@ -1,23 +1,25 @@
-import { Link, Outlet } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/store/auth.store';
 import { useLogout } from '@/hooks/useAuth';
 import { useCart } from '@/hooks/useCart';
 import { Logo } from '@/components/layout/Logo';
 import { NotificationBell } from '@/components/layout/NotificationBell';
 import { Button } from '@/components/ui/button';
-
-const ROLE_LABELS: Record<string, string> = {
-  buyer: 'Acheteur',
-  vendor: 'Vendeur',
-  vendor_staff: 'Employé',
-  admin: 'Admin',
-};
+import { DASHBOARD_ENTRY } from '@/config/navigation';
+import { primaryRole } from '@/lib/roles';
+import { getGuestCartCount } from '@/lib/guestCart';
 
 export function MainLayout(): JSX.Element {
   const user = useAuthStore((state) => state.user);
   const logoutMutation = useLogout();
   const { data: cartItems } = useCart();
-  const cartCount = cartItems?.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  // Un visiteur non connecté n'a pas de panier serveur (voir useCart) : son compteur vient du
+  // panier local, relu à chaque navigation (voir addGuestCartItem dans ProductDetailPage) grâce à
+  // useLocation() qui force ce composant à se ré-évaluer à chaque changement de route.
+  useLocation();
+  const cartCount = user
+    ? (cartItems?.reduce((sum, item) => sum + item.quantity, 0) ?? 0)
+    : getGuestCartCount();
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
@@ -31,7 +33,7 @@ export function MainLayout(): JSX.Element {
             <Link to="/catalog" className="px-1 text-sm font-medium text-slate-700 hover:text-slate-900 sm:px-2">
               Catalogue
             </Link>
-            {user?.role === 'buyer' && (
+            {(!user || user.roles.includes('buyer')) && (
               <Link
                 to="/buyer/cart"
                 className="relative px-1 text-sm font-medium text-slate-700 hover:text-slate-900 sm:px-2"
@@ -47,21 +49,11 @@ export function MainLayout(): JSX.Element {
             {user ? (
               <>
                 <NotificationBell />
-                <Link
-                  to={`/${user.role}`}
-                  className="hidden items-center gap-2 rounded-full border border-slate-200 py-1 pl-1 pr-3 text-sm text-slate-700 hover:bg-slate-50 sm:flex"
-                >
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-100 text-xs font-semibold text-primary-700">
-                    {user.fullName.charAt(0).toUpperCase()}
-                  </span>
-                  <span>{user.fullName.split(' ')[0]}</span>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
-                    {ROLE_LABELS[user.role]}
-                  </span>
-                </Link>
-                <Link to={`/${user.role}`} className="text-sm text-slate-700 hover:text-slate-900 sm:hidden">
-                  Mon espace
-                </Link>
+                <Button asChild variant="outline" size="sm">
+                  <Link to={DASHBOARD_ENTRY[primaryRole(user)].path}>
+                    {DASHBOARD_ENTRY[primaryRole(user)].label}
+                  </Link>
+                </Button>
                 <Button
                   type="button"
                   variant="ghost"

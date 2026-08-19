@@ -1,18 +1,30 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { Trophy } from 'lucide-react';
 import { useAuthStore } from '@/store/auth.store';
 import {
+  useAdminRevenueTrend,
   useAdminStats,
   usePendingCompanies,
   usePendingVendors,
+  useUpdateVendorStatus,
   useVerifyCompany,
   useVerifyVendor,
 } from '@/hooks/useAdmin';
+import { useTopVendors } from '@/hooks/useAnalytics';
+import { fetchVendorPublicProfile } from '@/services/catalog.service';
+import { RevenueTrendChart } from '@/components/charts/RevenueTrendChart';
+import { RankedBarList } from '@/components/charts/RankedBarList';
 import { StatCard } from '@/components/ui/stat-card';
-import { Card } from '@/components/ui/card';
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
+import { ConfirmDialog } from '@/components/ui/alert-dialog';
+import { VendorSearchSelect } from '@/components/vendor/VendorSearchSelect';
 import { getApiErrorMessage } from '@/lib/errors';
 import type { PendingCompany, PendingVendor } from '@/types/api';
 
@@ -29,21 +41,14 @@ export function AdminDashboardPage(): JSX.Element {
     isLoading: isLoadingCompanies,
     isError: isCompaniesError,
   } = usePendingCompanies();
+  const { data: revenueTrend } = useAdminRevenueTrend(30);
+  const { data: topVendors, isLoading: isLoadingTopVendors } = useTopVendors(30);
 
   return (
     <div className="space-y-8">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Espace administrateur</h1>
         <p className="text-slate-600">Bienvenue, {user?.fullName}.</p>
-      </div>
-
-      <div className="flex flex-wrap gap-3">
-        <Button asChild variant="outline">
-          <Link to="/admin/disputes">Litiges</Link>
-        </Button>
-        <Button asChild variant="outline">
-          <Link to="/admin/categories">Catégories</Link>
-        </Button>
       </div>
 
       {isLoadingStats ? (
@@ -68,6 +73,38 @@ export function AdminDashboardPage(): JSX.Element {
           </div>
         )
       )}
+
+      {revenueTrend && (
+        <RevenueTrendChart title="Chiffre d'affaires plateforme (30 derniers jours)" data={revenueTrend.days} />
+      )}
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Trophy className="h-4 w-4 text-primary-600" />
+            <CardTitle>Top boutiques (30 derniers jours)</CardTitle>
+          </div>
+          <CardDescription>Classement par chiffre d'affaires généré sur la période.</CardDescription>
+        </CardHeader>
+        {isLoadingTopVendors ? (
+          <div className="flex items-center gap-2 text-slate-500">
+            <Spinner /> Chargement...
+          </div>
+        ) : (
+          <RankedBarList
+            items={(topVendors ?? []).map((vendor) => ({
+              id: vendor.vendorId,
+              label: vendor.city ? `${vendor.shopName} — ${vendor.city}` : vendor.shopName,
+              value: vendor.revenue,
+              meta: `${vendor.orderCount} commande${vendor.orderCount > 1 ? 's' : ''}`,
+            }))}
+            valueFormatter={(value) => `${value.toLocaleString('fr-FR')} FCFA`}
+            emptyMessage="Aucune vente livrée sur les 30 derniers jours."
+          />
+        )}
+      </Card>
+
+      <VendorStatusManager />
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold text-slate-900">Boutiques en attente de validation</h2>
@@ -137,7 +174,12 @@ function PendingVendorCard({ vendor }: { vendor: PendingVendor }): JSX.Element {
             size="sm"
             variant="success"
             disabled={verifyVendorMutation.isPending}
-            onClick={() => verifyVendorMutation.mutate({ vendorId: vendor.id, status: 'approved' })}
+            onClick={() =>
+              verifyVendorMutation.mutate(
+                { vendorId: vendor.id, status: 'approved' },
+                { onSuccess: () => toast.success('Boutique validée') },
+              )
+            }
           >
             Valider
           </Button>
@@ -166,7 +208,10 @@ function PendingVendorCard({ vendor }: { vendor: PendingVendor }): JSX.Element {
             variant="danger"
             disabled={verifyVendorMutation.isPending}
             onClick={() =>
-              verifyVendorMutation.mutate({ vendorId: vendor.id, status: 'rejected', rejectionReason })
+              verifyVendorMutation.mutate(
+                { vendorId: vendor.id, status: 'rejected', rejectionReason },
+                { onSuccess: () => toast.success('Boutique refusée') },
+              )
             }
           >
             Confirmer le refus
@@ -207,7 +252,10 @@ function PendingCompanyCard({ company }: { company: PendingCompany }): JSX.Eleme
             variant="success"
             disabled={verifyCompanyMutation.isPending}
             onClick={() =>
-              verifyCompanyMutation.mutate({ companyId: company.id, status: 'approved' })
+              verifyCompanyMutation.mutate(
+                { companyId: company.id, status: 'approved' },
+                { onSuccess: () => toast.success('Entreprise validée') },
+              )
             }
           >
             Valider
@@ -237,11 +285,10 @@ function PendingCompanyCard({ company }: { company: PendingCompany }): JSX.Eleme
             variant="danger"
             disabled={verifyCompanyMutation.isPending}
             onClick={() =>
-              verifyCompanyMutation.mutate({
-                companyId: company.id,
-                status: 'rejected',
-                rejectionReason,
-              })
+              verifyCompanyMutation.mutate(
+                { companyId: company.id, status: 'rejected', rejectionReason },
+                { onSuccess: () => toast.success('Entreprise refusée') },
+              )
             }
           >
             Confirmer le refus
@@ -253,6 +300,99 @@ function PendingCompanyCard({ company }: { company: PendingCompany }): JSX.Eleme
         <p className="mt-2 text-sm text-danger-600">
           {getApiErrorMessage(verifyCompanyMutation.error, 'Action impossible')}
         </p>
+      )}
+    </Card>
+  );
+}
+
+function VendorStatusManager(): JSX.Element {
+  const [searchedId, setSearchedId] = useState<string | null>(null);
+  const [confirmingSuspend, setConfirmingSuspend] = useState(false);
+  const updateStatusMutation = useUpdateVendorStatus();
+
+  const {
+    data: vendor,
+    isLoading,
+    isError,
+  } = useQuery({
+    queryKey: ['admin', 'vendor-lookup', searchedId],
+    queryFn: () => fetchVendorPublicProfile(searchedId as string),
+    enabled: Boolean(searchedId),
+    retry: false,
+  });
+
+  return (
+    <Card>
+      <CardTitle>Gestion d'une boutique</CardTitle>
+      <CardDescription className="mt-1">
+        Recherchez une boutique par son nom pour l'activer ou la suspendre.
+      </CardDescription>
+
+      <div className="mt-4 max-w-sm">
+        <Label>Boutique</Label>
+        <VendorSearchSelect
+          placeholder="Nom de la boutique..."
+          onSelect={(vendor) => setSearchedId(vendor.id)}
+        />
+      </div>
+
+      {isLoading && (
+        <div className="mt-3 flex items-center gap-2 text-slate-500">
+          <Spinner /> Recherche...
+        </div>
+      )}
+      {isError && <p className="mt-3 text-sm text-danger-600">Boutique introuvable.</p>}
+
+      {vendor && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-100 px-3 py-2">
+          <div>
+            <p className="font-medium text-slate-900">{vendor.shopName}</p>
+            <p className="text-sm text-slate-500">{vendor.city}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Badge variant={vendor.isActive ? 'success' : 'danger'}>
+              {vendor.isActive ? 'Active' : 'Suspendue'}
+            </Badge>
+            <Button
+              size="sm"
+              variant={vendor.isActive ? 'danger' : 'success'}
+              disabled={updateStatusMutation.isPending}
+              onClick={() =>
+                vendor.isActive
+                  ? setConfirmingSuspend(true)
+                  : updateStatusMutation.mutate(
+                      { vendorId: vendor.id, isActive: true },
+                      { onSuccess: () => toast.success('Boutique activée') },
+                    )
+              }
+            >
+              {vendor.isActive ? 'Suspendre' : 'Activer'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {vendor && (
+        <ConfirmDialog
+          open={confirmingSuspend}
+          onOpenChange={setConfirmingSuspend}
+          variant="danger"
+          title="Suspendre cette boutique ?"
+          description={`« ${vendor.shopName} » disparaîtra du catalogue et ne pourra plus vendre tant qu'elle n'est pas réactivée.`}
+          confirmLabel="Suspendre"
+          isConfirming={updateStatusMutation.isPending}
+          onConfirm={() =>
+            updateStatusMutation.mutate(
+              { vendorId: vendor.id, isActive: false },
+              {
+                onSuccess: () => {
+                  setConfirmingSuspend(false);
+                  toast.success('Boutique suspendue');
+                },
+              },
+            )
+          }
+        />
       )}
     </Card>
   );

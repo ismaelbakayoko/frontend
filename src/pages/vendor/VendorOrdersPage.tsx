@@ -1,13 +1,20 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useUpdateVendorOrderStatus, useVendorOrders } from '@/hooks/useVendorOrders';
+import { useCancelVendorOrder, useUpdateVendorOrderStatus, useVendorOrders } from '@/hooks/useVendorOrders';
 import { useGenerateInvoiceForVendorOrder } from '@/hooks/useInvoices';
+import { DeliveryTrackingTimeline } from '@/components/delivery/DeliveryTrackingTimeline';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
-import type { VendorOrderStatus } from '@/types/api';
+import { FormError } from '@/components/ui/form-error';
+import { getApiErrorMessage } from '@/lib/errors';
+import type { VendorOrder, VendorOrderStatus } from '@/types/api';
 import type { UpdatableVendorOrderStatus } from '@/services/vendor-order.service';
+
+const CANCELLABLE_STATUSES: VendorOrderStatus[] = ['pending', 'confirmed', 'preparing'];
 
 const STATUS_LABELS: Record<VendorOrderStatus, string> = {
   pending: 'En attente',
@@ -57,61 +64,119 @@ export function VendorOrdersPage(): JSX.Element {
       ) : (
         <div className="space-y-3">
           {orders.map((order) => (
-            <Card key={order.id} className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-slate-900">
-                    {order.subtotal.toLocaleString('fr-FR')} FCFA — {order.orderItems.length} article(s)
-                  </p>
-                  <p className="text-sm text-slate-500">
-                    {new Date(order.createdAt).toLocaleString('fr-FR')}
-                  </p>
-                </div>
-                <Badge variant={STATUS_VARIANTS[order.status]}>{STATUS_LABELS[order.status]}</Badge>
-              </div>
-
-              <ul className="text-sm text-slate-600">
-                {order.orderItems.map((item) => (
-                  <li key={item.id}>
-                    {item.quantity} × {item.productName}
-                  </li>
-                ))}
-              </ul>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {!['delivered', 'cancelled'].includes(order.status) && (
-                  <Select
-                    className="w-auto"
-                    defaultValue=""
-                    disabled={updateStatusMutation.isPending}
-                    onChange={(event) => {
-                      const status = event.target.value as UpdatableVendorOrderStatus;
-                      if (status) {
-                        updateStatusMutation.mutate({ vendorOrderId: order.id, status });
-                      }
-                    }}
-                  >
-                    <option value="">Changer le statut...</option>
-                    {NEXT_STATUSES.map((status) => (
-                      <option key={status} value={status}>
-                        {STATUS_LABELS[status]}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={generateInvoiceMutation.isPending}
-                  onClick={() => onGenerateInvoice(order.id)}
-                >
-                  Facture
-                </Button>
-              </div>
-            </Card>
+            <VendorOrderCard
+              key={order.id}
+              order={order}
+              onGenerateInvoice={onGenerateInvoice}
+              generateInvoicePending={generateInvoiceMutation.isPending}
+              updateStatusMutation={updateStatusMutation}
+            />
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+function VendorOrderCard({
+  order,
+  onGenerateInvoice,
+  generateInvoicePending,
+  updateStatusMutation,
+}: {
+  order: VendorOrder;
+  onGenerateInvoice: (vendorOrderId: string) => void;
+  generateInvoicePending: boolean;
+  updateStatusMutation: ReturnType<typeof useUpdateVendorOrderStatus>;
+}): JSX.Element {
+  const cancelMutation = useCancelVendorOrder();
+  const [showCancelForm, setShowCancelForm] = useState(false);
+  const [reason, setReason] = useState('');
+
+  return (
+    <Card className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="font-semibold text-slate-900">
+            {order.subtotal.toLocaleString('fr-FR')} FCFA — {order.orderItems.length} article(s)
+          </p>
+          <p className="text-sm text-slate-500">{new Date(order.createdAt).toLocaleString('fr-FR')}</p>
+        </div>
+        <Badge variant={STATUS_VARIANTS[order.status]}>{STATUS_LABELS[order.status]}</Badge>
+      </div>
+
+      <ul className="text-sm text-slate-600">
+        {order.orderItems.map((item) => (
+          <li key={item.id}>
+            {item.quantity} × {item.productName}
+          </li>
+        ))}
+      </ul>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {!['delivered', 'cancelled'].includes(order.status) && (
+          <Select
+            className="w-auto"
+            defaultValue=""
+            disabled={updateStatusMutation.isPending}
+            onChange={(event) => {
+              const status = event.target.value as UpdatableVendorOrderStatus;
+              if (status) {
+                updateStatusMutation.mutate({ vendorOrderId: order.id, status });
+              }
+            }}
+          >
+            <option value="">Changer le statut...</option>
+            {NEXT_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {STATUS_LABELS[status]}
+              </option>
+            ))}
+          </Select>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={generateInvoicePending}
+          onClick={() => onGenerateInvoice(order.id)}
+        >
+          Facture
+        </Button>
+        {CANCELLABLE_STATUSES.includes(order.status) && (
+          <Button size="sm" variant="danger" onClick={() => setShowCancelForm((value) => !value)}>
+            Annuler
+          </Button>
+        )}
+      </div>
+
+      {showCancelForm && (
+        <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
+          <Input
+            className="flex-1"
+            placeholder="Motif de l'annulation"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={cancelMutation.isPending || reason.trim().length < 3}
+            onClick={() =>
+              cancelMutation.mutate(
+                { vendorOrderId: order.id, reason: reason.trim() },
+                { onSuccess: () => setShowCancelForm(false) },
+              )
+            }
+          >
+            Confirmer l'annulation
+          </Button>
+        </div>
+      )}
+      {cancelMutation.isError && (
+        <FormError message={getApiErrorMessage(cancelMutation.error, 'Annulation impossible')} />
+      )}
+
+      {order.status !== 'cancelled' && <DeliveryTrackingTimeline vendorOrderId={order.id} canAddEntry />}
+    </Card>
   );
 }

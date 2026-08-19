@@ -1,6 +1,8 @@
 import { apiClient } from '@/lib/axios';
 import type { ApiResponse, PaginationMeta, Product, VendorProfile } from '@/types/api';
 
+export type ProductSort = 'relevance' | 'price_asc' | 'price_desc' | 'newest';
+
 export interface ProductQuery {
   page?: number;
   limit?: number;
@@ -10,6 +12,7 @@ export interface ProductQuery {
   city?: string;
   minPrice?: number;
   maxPrice?: number;
+  sort?: ProductSort;
 }
 
 export async function fetchProducts(
@@ -27,6 +30,23 @@ export async function fetchProduct(productId: string): Promise<Product> {
 export async function fetchVendorPublicProfile(vendorId: string): Promise<VendorProfile> {
   const { data } = await apiClient.get<ApiResponse<VendorProfile>>(`/vendors/${vendorId}`);
   return data.data;
+}
+
+export interface VendorSearchResult {
+  id: string;
+  shopName: string;
+  city: string;
+  isActive: boolean;
+  verificationStatus: 'pending' | 'approved' | 'rejected';
+}
+
+export async function searchVendors(
+  query: { search?: string; page?: number; limit?: number } = {},
+): Promise<{ items: VendorSearchResult[]; meta: PaginationMeta }> {
+  const { data } = await apiClient.get<ApiResponse<VendorSearchResult[]>>('/vendors', {
+    params: { limit: 10, ...query },
+  });
+  return { items: data.data, meta: data.meta as PaginationMeta };
 }
 
 export async function fetchVendorStorefrontProducts(

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  cancelVendorOrder,
   fetchVendorOrders,
   updateVendorOrderStatus,
   type UpdatableVendorOrderStatus,
@@ -26,6 +27,18 @@ export function useUpdateVendorOrderStatus() {
       vendorOrderId: string;
       status: UpdatableVendorOrderStatus;
     }) => updateVendorOrderStatus(vendorOrderId, status),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: VENDOR_ORDERS_KEY });
+    },
+  });
+}
+
+export function useCancelVendorOrder() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ vendorOrderId, reason }: { vendorOrderId: string; reason: string }) =>
+      cancelVendorOrder(vendorOrderId, reason),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: VENDOR_ORDERS_KEY });
     },
